@@ -1,0 +1,41 @@
+# Bài tập 3 — Tăng cường bảo mật SSH
+
+## Lệnh đã thực hiện
+
+```powershell
+# Cặp khóa Ed25519 đã được tạo ở Bài 1 trên máy cá nhân.
+ssh-keygen -t ed25519 -C "session10-deploy" -f "D:\School\Extra\DevOp\homework\session_10\bai 1\id_ed25519"
+```
+
+```bash
+# Thực hiện trên Ubuntu với quyền root
+install -d -m 0700 -o deploy -g deploy /home/deploy/.ssh
+install -m 0600 -o deploy -g deploy /mnt/d/School/Extra/DevOp/homework/session_10/bai\ 1/id_ed25519.pub /home/deploy/.ssh/authorized_keys
+
+# Cấu hình SSH trong /etc/ssh/sshd_config.d/10-homework.conf
+PubkeyAuthentication yes
+PasswordAuthentication no
+PermitRootLogin no
+AllowUsers devops deploy
+
+sshd -t
+systemctl restart ssh
+sshd -T | grep -E '^(permitrootlogin|passwordauthentication|pubkeyauthentication|allowusers) '
+```
+
+```powershell
+# Kiểm tra khóa đăng nhập deploy
+ssh -i "D:\School\Extra\DevOp\homework\session_10\bai 1\id_ed25519" -p 2222 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes deploy@172.28.178.205
+
+# Kiểm tra root bị từ chối (lệnh này phải trả về Permission denied)
+ssh -i "D:\School\Extra\DevOp\homework\session_10\bai 1\id_ed25519" -p 2222 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes root@172.28.178.205
+```
+
+## Kết quả thực tế
+
+- `sshd -T`: `permitrootlogin no`, `passwordauthentication no`, `pubkeyauthentication yes`.
+- Quyền file: `/home/deploy/.ssh` là `700`; `authorized_keys` là `600`, thuộc sở hữu `deploy`.
+- SSH bằng key tới `deploy` thành công.
+- SSH bằng key tới `root` bị từ chối: `Permission denied (publickey).`
+
+Private key `id_ed25519` không được commit hoặc tải lên GitHub. Chỉ public key nằm trong `authorized_keys`.

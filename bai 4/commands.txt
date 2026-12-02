@@ -1,0 +1,69 @@
+# Bài tập 4 — Cấu hình UFW và kiểm tra cổng Docker
+
+Các lệnh đã thực hiện trên Ubuntu 22.04.5 LTS chạy cục bộ bằng WSL2, dưới quyền root.
+
+```bash
+apt-get update
+apt-get install -y ufw
+
+# Mở các cổng cần dùng trước khi bật UFW
+ufw allow 22/tcp comment 'SSH standard'
+ufw allow 2222/tcp comment 'Active WSL SSH port'
+ufw allow 8080/tcp comment 'Nginx demo'
+ufw default deny incoming
+ufw default allow outgoing
+ufw --force enable
+ufw status verbose
+
+# Chạy hai Nginx để so sánh
+# Port 8081 được publish để minh họa; Docker publish có thể bypass UFW.
+docker run -d --name nginx-8080 -p 8080:80 nginx:alpine
+docker run -d --name nginx-8081 -p 8081:80 nginx:alpine
+
+# Lọc riêng published port 8081 trong chain Docker DOCKER-USER
+# (Docker chuyển lưu lượng published port trước các rule UFW.)
+cat > /usr/local/sbin/docker-port-filter.sh <<'EOF'
+#!/bin/sh
+set -eu
+iptables -C DOCKER-USER -p tcp -m conntrack --ctorigdstport 8081 -j DROP 2>/dev/null || iptables -I DOCKER-USER -p tcp -m conntrack --ctorigdstport 8081 -j DROP
+ip6tables -C DOCKER-USER -p tcp -m conntrack --ctorigdstport 8081 -j DROP 2>/dev/null || ip6tables -I DOCKER-USER -p tcp -m conntrack --ctorigdstport 8081 -j DROP
+EOF
+chmod 0755 /usr/local/sbin/docker-port-filter.sh
+
+cat > /etc/systemd/system/docker-port-filter.service <<'EOF'
+[Unit]
+Description=Block Docker-published demo port 8081
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/docker-port-filter.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable --now docker-port-filter.service
+
+# Kiểm tra từ Windows host vào địa chỉ nội bộ WSL
+# http://172.28.178.205:8080 -> HTTP 200
+# http://172.28.178.205:8081 -> timeout/blocked
+ufw status verbose
+```
+
+## Kiểm chứng đã nhận được
+
+- `ufw`: active; incoming deny; outgoing allow; routed deny.
+- Allow UFW: 22/tcp, 2222/tcp (cổng SSH WSL đang dùng), 8080/tcp.
+- Windows host truy cập `http://172.28.178.205:8080`: HTTP 200.
+- Windows host truy cập `http://172.28.178.205:8081`: thất bại do timeout.
+- Hai container Nginx đang chạy. `8081` bị lọc bởi rule IPv4/IPv6 trong `DOCKER-USER`.
+- SSH tiếp tục hoạt động với user `deploy` qua cổng 2222.
+
+## Lưu ý quan trọng
+
+Docker ghi các rule publish port trước khi UFW lọc; chỉ cấu hình UFW có thể không chặn port container đã publish. Vì vậy bài này có thêm rule Docker `DOCKER-USER` để chặn 8081, dựa theo hướng dẫn firewall chính thức của Docker. UFW status chỉ liệt kê các rule UFW; rule Docker bổ sung xem bằng `iptables -L DOCKER-USER -nv` / `ip6tables -L DOCKER-USER -nv`.
+
+Đây là thử nghiệm trên WSL2: `172.28.178.205` là IP riêng nội bộ, không phải public IP Internet. UFW không cấu hình firewall của Windows host/router. Cổng 2222 được cho phép để bảo tồn đường SSH hiện có, ngoài cổng 22 trong yêu cầu.

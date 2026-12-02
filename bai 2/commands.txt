@@ -1,0 +1,56 @@
+# Bài tập 2 — Tạo user deploy và cài Docker
+
+Các lệnh dưới đây đã được thực thi trong Ubuntu 22.04.5 LTS chạy cục bộ bằng WSL2, với quyền root. Docker Engine và Compose plugin được cài từ apt repository chính thức của Docker.
+
+```bash
+# Cài công cụ và thêm repository chính thức của Docker
+apt-get update
+apt-get install -y ca-certificates curl
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+chmod a+r /etc/apt/keyrings/docker.asc
+
+cat > /etc/apt/sources.list.d/docker.sources <<'EOF'
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: jammy
+Components: stable
+Architectures: amd64
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+
+apt-get update
+apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+systemctl enable --now docker
+
+# Tạo user deploy, cấp quyền sudo và Docker
+groupadd -f docker
+useradd --create-home --shell /bin/bash --groups sudo deploy
+usermod -aG sudo,docker deploy
+
+# Thiết lập SSH key cho deploy (public key của máy cá nhân)
+install -d -m 0700 -o deploy -g deploy /home/deploy/.ssh
+install -m 0600 -o deploy -g deploy /mnt/d/School/Extra/DevOp/homework/session_10/bai\ 1/id_ed25519.pub /home/deploy/.ssh/authorized_keys
+
+# Cho phép tài khoản deploy qua SSH trong máy lab này
+sed -i 's/^AllowUsers.*/AllowUsers devops deploy/' /etc/ssh/sshd_config.d/10-homework.conf
+systemctl restart ssh
+
+# Xác nhận phiên bản và group
+id deploy
+runuser -u deploy -- docker --version
+runuser -u deploy -- docker compose version
+runuser -u deploy -- docker info --format '{{.ServerVersion}}'
+```
+
+## Kết quả đã kiểm chứng dưới tài khoản deploy
+
+```text
+deploy
+uid=1001(deploy) gid=1001(deploy) groups=1001(deploy),27(sudo),999(docker)
+Docker version 29.10.1, build c48360f
+Docker Compose version v5.8.1
+29.10.1
+```
+
+SSH key cần có trên máy cá nhân tại `D:\School\Extra\DevOp\homework\session_10\bai 1\id_ed25519`. Khóa riêng không được đưa lên GitHub.
